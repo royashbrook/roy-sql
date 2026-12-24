@@ -517,9 +517,11 @@ public static class RoySql
             string gap = prior < 0 ? "" : sql.Substring(tokens[prior].Offset + tokens[prior].Text.Length,
                 token.Offset - tokens[prior].Offset - tokens[prior].Text.Length);
             bool lineStart = prior < 0 || gap.Contains("\n") || gap.Contains("\r");
-            // GO only separates batches as a whole line: it and what follows it there stay as written.
+            // GO, a SQLCMD command, a # comment and DELIMITER only mean something as a whole line:
+            // the line stays as written, and so does the break after it.
             bool afterWholeLine = lineStart && wholeLine;
-            if (lineStart) wholeLine = token.TokenType == TSqlTokenType.Go;
+            if (lineStart)
+                wholeLine = token.TokenType == TSqlTokenType.Go || token.Text.StartsWith(":") || token.Text.StartsWith("#") || word == "delimiter";
             if (wholeLine && !lineStart)
             {
                 output.Append(gap).Append(token.Text);

@@ -149,5 +149,10 @@ Test-Lines 'go as a name in mid line' 'select 1 go' 0 @('go')
 Test-Lines 'CRLF script with GO' "create table t (a int)`r`nGO`r`ncreate index ix on t (a)`r`nGO`r`n" 2 @('ix') (Lines 'create table t (', '    a int', ')', 'go', 'create index ix on t (a)', 'go' "`r`n")
 Test-Lines 'CRLF queries with GO' "select 1`r`nGO`r`nselect 2`r`n" 1 @() (Lines 'select', '    1', 'go', 'select', '    2' "`r`n")
 Test-Lines 'CRLF script with a counted GO' "select 1`r`nGO 5`r`nselect 2`r`n" 1 @('go 5') (Lines 'select', '    1', 'go 5', 'select', '    2' "`r`n")
+# The same holds for a SQLCMD command, a MySQL # comment and DELIMITER.
+Test-Lines 'SQLCMD commands keep their lines' ":setvar Name widget`n:r Other.sql`nupdate t set a = 1" 0 @() (Lines ':setvar Name widget', ':r Other.sql', 'update t set a = 1')
+Test-Lines 'a # comment does not swallow the next line' "# Note FROM here`nupdate t set a = 1`n#second`nupdate t set a = 2" 0 @() (Lines '# Note FROM here', 'update t set a = 1', '#second', 'update t set a = 2')
+Test-Lines 'DELIMITER keeps its line' "DELIMITER //`nupdate t set a = 1//" 0 @() (Lines 'DELIMITER //', 'update t set a = 1//')
+Test-Lines 'a temp table at a line start is still laid out' "select a from`n#temp x`nwhere a = 1 limit 1" 0 @('#temp x') (Lines 'select', '    a', 'from', '    #temp x', 'where', '    a = 1', 'limit', '    1')
 if ($failures.Count) { throw "$($failures.Count) line checks failed:`n" + ($failures -join "`n---`n") }
 "$passed feedback checks passed"
