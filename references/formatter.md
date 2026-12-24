@@ -71,8 +71,17 @@ organizes recognizable clause boundaries, projection/definition lists and parent
 query blocks. A multi-column SELECT pads its first item to align with the names after
 leading commas; single-column lists do not. Nested SELECTs count independently.
 Unknown words and operators retain their order. Inline spacing is conservative
-because a T-SQL token boundary may split another dialect's operator. Comments and quoted
-text are preserved; unclosed literals can cause the entire input to remain unchanged.
+because a T-SQL token boundary may split another dialect's operator. `--` and `/* */`
+comments and quoted text are preserved; unclosed literals can cause the entire input to
+remain unchanged.
+
+The fallback rebuilds line breaks around query clauses, semicolons and comments only. It does
+not know statements: a procedure body or a run of statements without semicolons is joined
+into long lines and loses its indentation. The words and their order are unchanged, but the
+result can be harder to read than the input, so prefer it for queries.
+Text that only works as a whole line keeps its line as written: a `GO` batch separator with
+its optional count, a SQLCMD command such as `:setvar`, a line starting with `#` (a MySQL
+comment) and `DELIMITER`. A comment written after code stays on that line.
 This is not full support for PostgreSQL, MySQL or arbitrary pseudocode, and layout may be
 less polished than the T-SQL path. Warnings are deliberately outside the SQL output.
 
@@ -87,7 +96,8 @@ CTEs, TOP, WHERE/GROUP BY/HAVING/ORDER BY, CASE/window expressions, scalar/EXIST
 variable declarations, and the existing isolation/deadlock/nocount guard. It does not invent a guard.
 
 USE, DML/DDL/procedural statements, dynamic SQL, SELECT INTO, UNION, FOR XML/JSON, optimizer hints,
-OFFSET, named WINDOW clauses and exotic table sources refuse. An expression with a comment
+OFFSET, named WINDOW clauses, variable-assigning SELECTs (`select @x = ...`) and exotic table
+sources refuse. An expression with a comment
 between it and a trailing alias refuses rather than moving that comment across the expression.
 A comment trapped after a projection/CTE comma also refuses rather than moving it across that
 separator. Comments before a leading comma remain supported. String-valued projection aliases
@@ -109,6 +119,9 @@ pwsh -NoProfile -File tests/cli.ps1 -AssemblyPath /path/to/ScriptDom.dll
 Exact layout fixtures, idempotence and safe-refusal checks use synthetic SQL. CI installs
 the pinned dependency and runs all three suites cold on Windows, macOS and Linux.
 `-Check` checks for changes this formatter would make, not every prose rule in the skill.
+It is not a syntax check: SQL that cannot be tokenized is returned unchanged, so `-Check`
+exits 0 with only a warning on stderr. Add `-Strict` to make a check exit 2 on anything
+outside the strict slice, which includes all DML, DDL and UNION.
 A stable formatting bug can pass `-Check`; expected-output regression tests catch those mistakes.
 
 [Generated before/after examples](formatter-examples.md) show actual output.
