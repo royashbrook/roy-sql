@@ -148,7 +148,7 @@ public static class RoySql
             if (n is SelectScalarExpression s && s.ColumnName != null)
             {
                 var name = s.ColumnName.Identifier;
-                if (name == null) throw new FormatException("string-valued alias is outside v1");
+                if (name == null) throw new FormatException("string-valued alias is not supported");
                 var quoted = Identifier.EncodeIdentifier(name.Value);
                 if (s.ColumnName.StartOffset < s.Expression.StartOffset)
                     edits.Add(new Edit(name.StartOffset, name.FragmentLength, quoted));
@@ -492,7 +492,7 @@ public static class RoySql
         public string Clause = "";
     }
 
-    // ponytail: this fallback lays out tokens, not another SQL grammar. Unknown syntax stays in order.
+    // This fallback lays out tokens, not another SQL grammar. Unknown syntax stays in order.
     static string Loose(string sql)
     {
         var tokens = Lex(sql);
