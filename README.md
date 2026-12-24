@@ -43,7 +43,10 @@ is visible PowerShell and C# source; no separate .NET SDK is needed.
 SQL goes to stdout. Diagnostics go to stderr. Omit `-Path` to pipe SQL on stdin.
 Exit 0 means output produced, 1 means check-mode drift, 2 means strict refusal or an
 operational failure. Save stdout to a different file, never the input path.
-Input files must be UTF-8; a file in another encoding is refused, not guessed at.
+Input, from a file or a pipe, is read as UTF-8, or as UTF-16 when it starts with a byte
+order mark. Malformed input in those encodings is refused with exit 2, never patched with
+a replacement character. Other encodings are not detected: a code-page file is refused
+only when its bytes are not valid UTF-8.
 
 Recognized **T-SQL SELECTs** get structural formatting. Everything else (DML, DDL, procedures,
 other dialects, incomplete SQL) gets a best-effort token layout with a warning, or unchanged

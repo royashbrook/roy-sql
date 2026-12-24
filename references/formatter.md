@@ -28,8 +28,16 @@ Default mode produces output even when the syntax cannot be parsed: a token-layo
 reports its reason on stderr. If tokenization cannot retain the text, input is returned
 unchanged with a warning. Missing/unreadable files, missing or mismatched dependencies,
 compilation and output errors remain failures. `-Strict` opts into the original refusals.
-A `-Path` file is read as UTF-8, or as UTF-16 when it has a byte order mark. A file in
-another encoding, such as Windows-1252, is refused with exit 2 before any SQL is emitted.
+Input is read as bytes, from `-Path` or from piped stdin alike. It is decoded as UTF-8, with
+or without a byte order mark, or as UTF-16 LE or BE when it starts with that byte order mark.
+Nothing else is read: UTF-32 is refused, and UTF-16 without a mark is taken for UTF-8.
+Malformed input in those encodings (a byte that is not UTF-8, a lone surrogate, a cut-off
+sequence) is refused with exit 2 before any SQL is emitted, never replaced with U+FFFD.
+The encoding is not identified: a file saved as Windows-1252 or another code page is refused
+only when its bytes are not valid UTF-8. Plain ASCII is the same in both, and the rare
+code-page file that happens to be valid UTF-8 is read as UTF-8. The mark is not written back;
+output goes to stdout as text. Text typed at an interactive prompt, with no pipe, is read
+through the console instead.
 Check mode emits no replacement SQL. Save output to a **different** path if wanted; shell
 redirection to the input path can truncate it before this script runs.
 
