@@ -112,7 +112,8 @@ public static class RoySql
     {
         var edits = new List<Edit>();
         tree.Accept(new Walk(n => {
-            if (n is QualifiedJoin join && join.QualifiedJoinType == QualifiedJoinType.Inner)
+            // INNER is required before a join hint: "hash join" alone does not parse.
+            if (n is QualifiedJoin join && join.QualifiedJoinType == QualifiedJoinType.Inner && join.JoinHint == JoinHint.None)
                 for (int i = join.FirstTableReference.LastTokenIndex + 1; i < join.SecondTableReference.FirstTokenIndex; i++)
                     if (tree.ScriptTokenStream[i].TokenType == TSqlTokenType.Inner)
                         edits.Add(new Edit(tree.ScriptTokenStream[i].Offset, tree.ScriptTokenStream[i].Text.Length, ""));
