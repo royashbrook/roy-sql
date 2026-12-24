@@ -570,7 +570,8 @@ public static class RoySql
                     scope.Between = false;
                     scope.FirstProjection = word == "select";
                     scope.ProjectionStart = -1;
-                    if (!pair) planned = line(scope.Indent + (scopes.Count > 1 ? 8 : 4));
+                    if (word == "union" && next == "all") planned = " ";
+                    else if (!pair) planned = line(scope.Indent + (scopes.Count > 1 ? 8 : 4));
                 }
                 else if (word == "by" && (p == "order" || p == "group")) planned = line(scope.Indent + (scopes.Count > 1 ? 8 : 4));
                 else if (name && join && !new[] { "left", "right", "full", "inner", "cross", "outer" }.Contains(p))

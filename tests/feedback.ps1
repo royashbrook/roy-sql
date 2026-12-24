@@ -159,5 +159,8 @@ Test-Lines 'trailing line comments stay with their statement' "update t set a = 
 Test-Lines 'trailing block comment stays with its statement' "update t set a = 1; /* Why one */`nupdate t set a = 2;" 0 @() (Lines 'update t set a = 1; /* Why one */', '', 'update t set a = 2;')
 Test-Lines 'a comment on its own line stays above the next statement' "update t set a = 1;`n-- About two`nupdate t set a = 2;" 0 @() (Lines 'update t set a = 1;', '', '-- About two', 'update t set a = 2;')
 Test-Lines 'a clause after a trailing comment keeps its indent' "select a -- First`nfrom t -- Second`nwhere a = 1 -- Third`nlimit 1" 0 @() (Lines 'select', '    a -- First', 'from', '    t -- Second', 'where', '    a = 1 -- Third', 'limit', '    1')
+Test-Lines 'UNION ALL stays together' "select a from t union all select b from u" 0 @() (Lines 'select', '    a', 'from', '    t', 'union all', 'select', '    b', 'from', '    u')
+Test-Lines 'UNION ALL split over lines is rejoined' "select a from t`nUNION`nALL`nselect b from u" 0 @() (Lines 'select', '    a', 'from', '    t', 'union all', 'select', '    b', 'from', '    u')
+Test-Lines 'plain UNION keeps its own line' "select a from t union select b from u" 0 @() (Lines 'select', '    a', 'from', '    t', 'union', 'select', '    b', 'from', '    u')
 if ($failures.Count) { throw "$($failures.Count) line checks failed:`n" + ($failures -join "`n---`n") }
 "$passed feedback checks passed"
