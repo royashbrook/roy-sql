@@ -198,7 +198,7 @@ not on the indexed column in WHERE. Invalid input becomes NULL and matches no ro
 the ordinary equality filter. Keep commented scenario alternates above the active value:
 
 ```sql
-declare @orderid int = try_cast(
+declare @orderid as int = try_cast(
 --'10248' -- single line order, smoke test
 --'10250' -- multi-line order with beverages
 --'10260' -- multi-line across multiple categories
