@@ -11,7 +11,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 $sample = "SELECT N'café 日本語' AS Label FROM dbo.Items WHERE Kind != 'X' AND Id BETWEEN 1 AND 4"
 [IO.File]::WriteAllText($inputFile, $sample, $utf8)
 [IO.File]::WriteAllText($badFile, 'not the assembly', $utf8)
-function Run([string[]]$Arguments, [string]$InputText = '') {
+function Run([string[]]$Arguments, [string]$InputText = '', [byte[]]$InputBytes) {
     $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })))
     $info.RedirectStandardInput = $true
     $info.RedirectStandardOutput = $true
@@ -22,7 +22,8 @@ function Run([string[]]$Arguments, [string]$InputText = '') {
     foreach ($arg in @('-NoLogo', '-NoProfile', '-File', "$PSScriptRoot/../scripts/format-sql.ps1") + $Arguments) { $info.ArgumentList.Add($arg) }
     $process = [Diagnostics.Process]::Start($info)
     try {
-        $process.StandardInput.Write($InputText)
+        if ($InputBytes) { $process.StandardInput.BaseStream.Write($InputBytes, 0, $InputBytes.Length); $process.StandardInput.BaseStream.Flush() }
+        else { $process.StandardInput.Write($InputText) }
         $process.StandardInput.Close()
         $out = $process.StandardOutput.ReadToEndAsync()
         $err = $process.StandardError.ReadToEndAsync()
@@ -61,14 +62,54 @@ try {
         if ($failed.code -ne 2 -or $failed.stdout -or !$failed.stderr) { throw 'dependency refusal failed' }
     }
     if ([IO.File]::ReadAllText($inputFile) -cne $sample) { throw 'input changed' }
-    # 0xE9 is e-acute in Windows-1252 and not valid UTF-8: refuse it, never emit a damaged literal.
-    [IO.File]::WriteAllBytes($legacyFile, [byte[]](@([Text.Encoding]::ASCII.GetBytes("select 'caf")) + 0xE9 + @([Text.Encoding]::ASCII.GetBytes("' as Label"))))
-    $legacy = Run @('-AssemblyPath', $AssemblyPath, '-Path', $legacyFile)
-    if ($legacy.code -ne 2 -or $legacy.stdout -or $legacy.stderr -notmatch 'UTF-8') { throw "non-UTF-8 input was not refused: $($legacy.code) $($legacy.stdout) $($legacy.stderr)" }
-    [IO.File]::WriteAllText($legacyFile, $sample, [Text.UnicodeEncoding]::new($false, $true))
-    $marked = Run @('-AssemblyPath', $AssemblyPath, '-Path', $legacyFile)
-    if ($marked.code -ne 0 -or $marked.stdout -cne $file.stdout) { throw 'UTF-16 input with a byte order mark failed' }
-    '17 CLI checks passed'
+    # Encodings. Every fixture is written as bytes, so no editor or shell can re-encode it.
+    # The byte order mark picks the decoder, and malformed input is refused: a damaged
+    # literal must never be emitted.
+    function Bytes { [byte[]]@($args | ForEach-Object { $_ }) }
+    $ascii = [Text.Encoding]::ASCII
+    $le = [Text.UnicodeEncoding]::new($false, $false)
+    $be = [Text.UnicodeEncoding]::new($true, $false)
+    $head = "select 'caf"
+    $tail = "' as Label"
+    $text = $head + [char]0xE9 + $tail
+    $encodingFailures = [Collections.Generic.List[string]]::new()
+    $checks = 15
+    $malformed = [ordered]@{
+        'UTF-8 without a mark, byte E9'           = Bytes $ascii.GetBytes($head) 0xE9 $ascii.GetBytes($tail)
+        'UTF-8 with a mark, byte E9'              = Bytes 0xEF 0xBB 0xBF $ascii.GetBytes($head) 0xE9 $ascii.GetBytes($tail)
+        'UTF-8 with a mark, cut-off sequence'     = Bytes 0xEF 0xBB 0xBF $ascii.GetBytes($head) 0xC3
+        'UTF-16 LE, lone high surrogate'          = Bytes 0xFF 0xFE $le.GetBytes($head) 0x00 0xD8 $le.GetBytes($tail)
+        'UTF-16 BE, lone high surrogate'          = Bytes 0xFE 0xFF $be.GetBytes($head) 0xD8 0x00 $be.GetBytes($tail)
+        'UTF-16 LE, lone low surrogate'           = Bytes 0xFF 0xFE $le.GetBytes($head) 0x00 0xDC $le.GetBytes($tail)
+        'UTF-16 LE, odd byte count'               = Bytes 0xFF 0xFE $le.GetBytes($text) 0x27
+        'UTF-16 BE, odd byte count'               = Bytes 0xFE 0xFF $be.GetBytes($text) 0x27
+        'UTF-32 LE is not read'                   = Bytes 0xFF 0xFE 0x00 0x00 ([Text.UTF32Encoding]::new($false, $false).GetBytes($text))
+        'UTF-32 BE is not read'                   = Bytes 0x00 0x00 0xFE 0xFF ([Text.UTF32Encoding]::new($true, $false).GetBytes($text))
+    }
+    $wellFormed = [ordered]@{
+        'UTF-8 without a mark' = Bytes $utf8.GetBytes($text)
+        'UTF-8 with a mark'    = Bytes 0xEF 0xBB 0xBF $utf8.GetBytes($text)
+        'UTF-16 LE'            = Bytes 0xFF 0xFE $le.GetBytes($text)
+        'UTF-16 BE'            = Bytes 0xFE 0xFF $be.GetBytes($text)
+    }
+    $expected = "select`n    [Label] = 'caf" + [char]0xE9 + "'`n"
+    # Run once from a file and once from stdin: both take the same path.
+    foreach ($source in 'file', 'stdin') {
+        foreach ($case in $malformed.GetEnumerator()) {
+            $checks++
+            if ($source -eq 'file') { [IO.File]::WriteAllBytes($legacyFile, $case.Value); $got = Run @('-AssemblyPath', $AssemblyPath, '-Path', $legacyFile) }
+            else { $got = Run @('-AssemblyPath', $AssemblyPath) -InputBytes $case.Value }
+            if ($got.code -ne 2 -or $got.stdout -or $got.stderr -notmatch 'not well-formed|not read') { $encodingFailures.Add("$source, $($case.Key): not refused, exit $($got.code), stdout [$($got.stdout)], stderr [$($got.stderr.Trim())]") }
+        }
+        foreach ($case in $wellFormed.GetEnumerator()) {
+            $checks++
+            if ($source -eq 'file') { [IO.File]::WriteAllBytes($legacyFile, $case.Value); $got = Run @('-AssemblyPath', $AssemblyPath, '-Path', $legacyFile) }
+            else { $got = Run @('-AssemblyPath', $AssemblyPath) -InputBytes $case.Value }
+            if ($got.code -ne 0 -or $got.stderr -or $got.stdout -cne $expected) { $encodingFailures.Add("$source, $($case.Key): exit $($got.code), stdout [$($got.stdout)], stderr [$($got.stderr.Trim())]") }
+        }
+    }
+    if ($encodingFailures.Count) { throw "$($encodingFailures.Count) encoding checks failed:`n" + ($encodingFailures -join "`n") }
+    "$checks CLI checks passed"
 } finally {
     Remove-Item -LiteralPath $inputFile, $outputFile, $badFile, $legacyFile -ErrorAction SilentlyContinue
     [IO.Directory]::Delete($root)

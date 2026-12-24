@@ -14,11 +14,29 @@ try {
         $references = @([IO.Directory]::GetFiles("$PSHOME/ref", '*.dll')) + (Resolve-Path -LiteralPath $AssemblyPath).Path
         Add-Type -Path "$PSScriptRoot/RoySql.cs" -ReferencedAssemblies $references
     }
-    # Strict decoding: a byte that is not UTF-8 is an error, not a silent replacement character.
-    $sql = if ($Path) {
-        try { [IO.File]::ReadAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path), [Text.UTF8Encoding]::new($false, $true)) }
-        catch [Text.DecoderFallbackException] { throw 'Input file is not valid UTF-8. Convert it to UTF-8, or to UTF-16 with a byte order mark, and run again.' }
-    } else { [Console]::In.ReadToEnd() }
+    # Input is read as bytes and decoded here, never auto-detected: a byte order mark picks
+    # UTF-8 or UTF-16, no mark means UTF-8, and each decoder throws on malformed input
+    # instead of substituting a replacement character.
+    function ConvertFrom-SqlBytes([byte[]]$Bytes) {
+        if ($null -eq $Bytes) { return '' }
+        $starts = { param([byte[]]$Mark) if ($Bytes.Length -lt $Mark.Length) { return $false }; for ($i = 0; $i -lt $Mark.Length; $i++) { if ($Bytes[$i] -ne $Mark[$i]) { return $false } }; $true }
+        if ((& $starts 0xFF, 0xFE, 0x00, 0x00) -or (& $starts 0x00, 0x00, 0xFE, 0xFF)) { throw 'UTF-32 input is not read. Convert it to UTF-8 or UTF-16 and run again.' }
+        $name, $skip, $encoding =
+            if (& $starts 0xEF, 0xBB, 0xBF) { 'UTF-8', 3, [Text.UTF8Encoding]::new($false, $true) }
+            elseif (& $starts 0xFF, 0xFE) { 'UTF-16 LE', 2, [Text.UnicodeEncoding]::new($false, $false, $true) }
+            elseif (& $starts 0xFE, 0xFF) { 'UTF-16 BE', 2, [Text.UnicodeEncoding]::new($true, $false, $true) }
+            else { 'UTF-8', 0, [Text.UTF8Encoding]::new($false, $true) }
+        try { $encoding.GetString($Bytes, $skip, $Bytes.Length - $skip) }
+        catch [Text.DecoderFallbackException] { throw "Input is not well-formed $name. It is read as UTF-8 unless it starts with a UTF-16 byte order mark. Convert it and run again." }
+    }
+    $sql = if ($Path) { ConvertFrom-SqlBytes ([IO.File]::ReadAllBytes($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path))) }
+    elseif ([Console]::IsInputRedirected) {
+        $buffer = [IO.MemoryStream]::new()
+        $stdin = [Console]::OpenStandardInput()
+        try { $stdin.CopyTo($buffer) } finally { $stdin.Dispose() }
+        ConvertFrom-SqlBytes $buffer.ToArray()
+    }
+    else { [Console]::In.ReadToEnd() }
     $warning = $null
     $formatted = [RoySql]::Format($sql, [bool]$Strict, [ref]$warning)
     if ($warning) { [Console]::Error.WriteLine($warning) }
