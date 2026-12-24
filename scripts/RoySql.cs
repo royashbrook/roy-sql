@@ -112,7 +112,8 @@ public static class RoySql
     {
         var edits = new List<Edit>();
         tree.Accept(new Walk(n => {
-            if (n is QualifiedJoin join && join.QualifiedJoinType == QualifiedJoinType.Inner)
+            // INNER is required before a join hint: "hash join" alone does not parse.
+            if (n is QualifiedJoin join && join.QualifiedJoinType == QualifiedJoinType.Inner && join.JoinHint == JoinHint.None)
                 for (int i = join.FirstTableReference.LastTokenIndex + 1; i < join.SecondTableReference.FirstTokenIndex; i++)
                     if (tree.ScriptTokenStream[i].TokenType == TSqlTokenType.Inner)
                         edits.Add(new Edit(tree.ScriptTokenStream[i].Offset, tree.ScriptTokenStream[i].Text.Length, ""));
@@ -147,7 +148,7 @@ public static class RoySql
             if (n is SelectScalarExpression s && s.ColumnName != null)
             {
                 var name = s.ColumnName.Identifier;
-                if (name == null) throw new FormatException("string-valued alias is outside v1");
+                if (name == null) throw new FormatException("string-valued alias is not supported");
                 var quoted = Identifier.EncodeIdentifier(name.Value);
                 if (s.ColumnName.StartOffset < s.Expression.StartOffset)
                     edits.Add(new Edit(name.StartOffset, name.FragmentLength, quoted));
@@ -444,7 +445,9 @@ public static class RoySql
                     else gap = Gap(prior, i);
                     if (p.TokenType == TSqlTokenType.SingleLineComment && !gap.Contains(newline))
                         gap = newline + new string(' ', indentation.TryGetValue(i, out var li) ? li : 0);
-                    if (t.TokenType == TSqlTokenType.Go || p.TokenType == TSqlTokenType.Go) gap = newline;
+                    if (t.TokenType == TSqlTokenType.Go) gap = newline;
+                    // A comment written after GO stays on that line; anything else starts the next one.
+                    else if (p.TokenType == TSqlTokenType.Go) gap = Comment(t) && !hadNewline ? " " : newline;
                 }
                 output.Append(gap).Append(TokenText(t, functions.Contains(i)));
                 prior = i;
@@ -489,7 +492,7 @@ public static class RoySql
         public string Clause = "";
     }
 
-    // ponytail: this fallback lays out tokens, not another SQL grammar. Unknown syntax stays in order.
+    // This fallback lays out tokens, not another SQL grammar. Unknown syntax stays in order.
     static string Loose(string sql)
     {
         var tokens = Lex(sql);
@@ -498,7 +501,7 @@ public static class RoySql
         var output = new StringBuilder();
         var scopes = new Stack<LooseScope>();
         scopes.Push(new LooseScope { Block = true });
-        bool tableDefinition = false;
+        bool tableDefinition = false, wholeLine = false;
         int prior = -1;
         string planned = "";
         Func<int, string> line = indent => newline + new string(' ', indent);
@@ -514,10 +517,29 @@ public static class RoySql
             // Keep inline spacing: a T-SQL token boundary need not be a boundary in another dialect.
             string gap = prior < 0 ? "" : sql.Substring(tokens[prior].Offset + tokens[prior].Text.Length,
                 token.Offset - tokens[prior].Offset - tokens[prior].Text.Length);
-            if (gap.Contains("\n") || gap.Contains("\r")) gap = " ";
-            if (planned.Length > 0) { gap = planned; planned = ""; }
+            bool lineStart = prior < 0 || gap.Contains("\n") || gap.Contains("\r");
+            // GO, a SQLCMD command, a # comment and DELIMITER only mean something as a whole line:
+            // the line stays as written, and so does the break after it.
+            bool afterWholeLine = lineStart && wholeLine;
+            if (lineStart)
+                wholeLine = token.TokenType == TSqlTokenType.Go || token.Text.StartsWith(":") || token.Text.StartsWith("#") || word == "delimiter";
+            if (wholeLine && !lineStart)
+            {
+                output.Append(gap).Append(token.Text);
+                prior = i;
+                continue;
+            }
+            // A comment written after code stays on that line; the planned break waits for what follows.
+            bool trailing = Comment(token) && !lineStart && planned.StartsWith(newline);
+            if (lineStart) gap = " ";
+            if (planned.Length > 0 && !trailing) { gap = planned; planned = ""; }
 
-            if (Comment(token))
+            if (wholeLine)
+            {
+                if (token.TokenType == TSqlTokenType.Go) { scope.Clause = ""; scope.FirstProjection = false; firstProjection = false; }
+                if (!gap.StartsWith(newline)) gap = newline;
+            }
+            else if (Comment(token))
             {
                 if (prior >= 0 && token.Line > tokens[prior].Line && !gap.StartsWith(newline)) gap = line(indent);
             }
@@ -549,7 +571,8 @@ public static class RoySql
                     scope.Between = false;
                     scope.FirstProjection = word == "select";
                     scope.ProjectionStart = -1;
-                    if (!pair) planned = line(scope.Indent + (scopes.Count > 1 ? 8 : 4));
+                    if (word == "union" && next == "all") planned = " ";
+                    else if (!pair) planned = line(scope.Indent + (scopes.Count > 1 ? 8 : 4));
                 }
                 else if (word == "by" && (p == "order" || p == "group")) planned = line(scope.Indent + (scopes.Count > 1 ? 8 : 4));
                 else if (name && join && !new[] { "left", "right", "full", "inner", "cross", "outer" }.Contains(p))
@@ -575,14 +598,15 @@ public static class RoySql
                 }
                 else if (word == ";") { scope.Clause = ""; planned = newline + newline; }
             }
-            if (prior >= 0 && tokens[prior].TokenType == TSqlTokenType.SingleLineComment) gap = line(indent);
+            if (prior >= 0 && tokens[prior].TokenType == TSqlTokenType.SingleLineComment && !gap.StartsWith(newline)) gap = line(indent);
+            if (afterWholeLine && !wholeLine && !gap.StartsWith(newline)) gap = line(scope.Indent + (scope.Clause.Length > 0 ? 4 : 0));
             if (prior < 0) gap = "";
             if (firstProjection)
             {
                 scope.ProjectionStart = output.Length + gap.Length;
                 scope.FirstProjection = false;
             }
-            output.Append(gap).Append(LooseText(tokens, i));
+            output.Append(gap).Append(wholeLine && token.TokenType != TSqlTokenType.Go ? token.Text : LooseText(tokens, i));
             prior = i;
         }
         var result = output.ToString().TrimEnd('\r', '\n') + newline;

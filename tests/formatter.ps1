@@ -241,7 +241,18 @@ from
         b.id = a.id
 
 '@
-Test-Format 'expanded CASE' "select case when x > 10 then 'High' when x between 5 and 10 then 'Middle' else 'Low' end as tier from t" @'
+Test-Format 'hinted inner join keeps INNER' 'select a.id from things a inner hash join others b on b.id=a.id join more c on c.id=a.id' @'
+select
+    a.id
+from
+    things a
+    inner hash join others b on
+        b.id = a.id
+    join more c on
+        c.id = a.id
+
+'@
+Test-Format 'expanded CASE'"select case when x > 10 then 'High' when x between 5 and 10 then 'Middle' else 'Low' end as tier from t" @'
 select
     [tier] = case
         when x > 10 then 'High'

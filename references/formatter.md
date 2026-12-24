@@ -28,6 +28,16 @@ Default mode produces output even when the syntax cannot be parsed: a token-layo
 reports its reason on stderr. If tokenization cannot retain the text, input is returned
 unchanged with a warning. Missing/unreadable files, missing or mismatched dependencies,
 compilation and output errors remain failures. `-Strict` opts into the original refusals.
+Input is read as bytes, from `-Path` or from piped stdin alike. It is decoded as UTF-8, with
+or without a byte order mark, or as UTF-16 LE or BE when it starts with that byte order mark.
+Nothing else is read: UTF-32 is refused, and UTF-16 without a mark is taken for UTF-8.
+Malformed input in those encodings (a byte that is not UTF-8, a lone surrogate, a cut-off
+sequence) is refused with exit 2 before any SQL is emitted, never replaced with U+FFFD.
+The encoding is not identified: a file saved as Windows-1252 or another code page is refused
+only when its bytes are not valid UTF-8. Plain ASCII is the same in both, and the rare
+code-page file that happens to be valid UTF-8 is read as UTF-8. The mark is not written back;
+output goes to stdout as text. Text typed at an interactive prompt, with no pipe, is read
+through the console instead.
 Check mode emits no replacement SQL. Save output to a **different** path if wanted; shell
 redirection to the input path can truncate it before this script runs.
 
@@ -69,8 +79,17 @@ organizes recognizable clause boundaries, projection/definition lists and parent
 query blocks. A multi-column SELECT pads its first item to align with the names after
 leading commas; single-column lists do not. Nested SELECTs count independently.
 Unknown words and operators retain their order. Inline spacing is conservative
-because a T-SQL token boundary may split another dialect's operator. Comments and quoted
-text are preserved; unclosed literals can cause the entire input to remain unchanged.
+because a T-SQL token boundary may split another dialect's operator. `--` and `/* */`
+comments and quoted text are preserved; unclosed literals can cause the entire input to
+remain unchanged.
+
+The fallback rebuilds line breaks around query clauses, semicolons and comments only. It does
+not know statements: a procedure body or a run of statements without semicolons is joined
+into long lines and loses its indentation. The words and their order are unchanged, but the
+result can be harder to read than the input, so prefer it for queries.
+Text that only works as a whole line keeps its line as written: a `GO` batch separator with
+its optional count, a SQLCMD command such as `:setvar`, a line starting with `#` (a MySQL
+comment) and `DELIMITER`. A comment written after code stays on that line.
 This is not full support for PostgreSQL, MySQL or arbitrary pseudocode, and layout may be
 less polished than the T-SQL path. Warnings are deliberately outside the SQL output.
 
@@ -85,7 +104,8 @@ CTEs, TOP, WHERE/GROUP BY/HAVING/ORDER BY, CASE/window expressions, scalar/EXIST
 variable declarations, and the existing isolation/deadlock/nocount guard. It does not invent a guard.
 
 USE, DML/DDL/procedural statements, dynamic SQL, SELECT INTO, UNION, FOR XML/JSON, optimizer hints,
-OFFSET, named WINDOW clauses and exotic table sources refuse. An expression with a comment
+OFFSET, named WINDOW clauses, variable-assigning SELECTs (`select @x = ...`) and exotic table
+sources refuse. An expression with a comment
 between it and a trailing alias refuses rather than moving that comment across the expression.
 A comment trapped after a projection/CTE comma also refuses rather than moving it across that
 separator. Comments before a leading comma remain supported. String-valued projection aliases
@@ -107,6 +127,9 @@ pwsh -NoProfile -File tests/cli.ps1 -AssemblyPath /path/to/ScriptDom.dll
 Exact layout fixtures, idempotence and safe-refusal checks use synthetic SQL. CI installs
 the pinned dependency and runs all three suites cold on Windows, macOS and Linux.
 `-Check` checks for changes this formatter would make, not every prose rule in the skill.
+It is not a syntax check: SQL that cannot be tokenized is returned unchanged, so `-Check`
+exits 0 with only a warning on stderr. Add `-Strict` to make a check exit 2 on anything
+outside the strict slice, which includes all DML, DDL and UNION.
 A stable formatting bug can pass `-Check`; expected-output regression tests catch those mistakes.
 
 [Generated before/after examples](formatter-examples.md) show actual output.
