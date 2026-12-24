@@ -14,7 +14,11 @@ try {
         $references = @([IO.Directory]::GetFiles("$PSHOME/ref", '*.dll')) + (Resolve-Path -LiteralPath $AssemblyPath).Path
         Add-Type -Path "$PSScriptRoot/RoySql.cs" -ReferencedAssemblies $references
     }
-    $sql = if ($Path) { [IO.File]::ReadAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)) } else { [Console]::In.ReadToEnd() }
+    # Strict decoding: a byte that is not UTF-8 is an error, not a silent replacement character.
+    $sql = if ($Path) {
+        try { [IO.File]::ReadAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path), [Text.UTF8Encoding]::new($false, $true)) }
+        catch [Text.DecoderFallbackException] { throw 'Input file is not valid UTF-8. Convert it to UTF-8, or to UTF-16 with a byte order mark, and run again.' }
+    } else { [Console]::In.ReadToEnd() }
     $warning = $null
     $formatted = [RoySql]::Format($sql, [bool]$Strict, [ref]$warning)
     if ($warning) { [Console]::Error.WriteLine($warning) }

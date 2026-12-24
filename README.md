@@ -35,6 +35,7 @@ is visible PowerShell and C# source; no separate .NET SDK is needed.
 SQL goes to stdout. Diagnostics go to stderr. Omit `-Path` to pipe SQL on stdin.
 Exit 0 means output produced, 1 means check-mode drift, 2 means strict refusal or an
 operational failure. Save stdout to a different file, never the input path.
+Input files must be UTF-8; a file in another encoding is refused, not guessed at.
 
 Recognized **T-SQL SELECTs** get structural formatting. Unfamiliar syntax, DDL and incomplete
 SQL get conservative token layout with a warning, or unchanged input if tokenization is unsafe.

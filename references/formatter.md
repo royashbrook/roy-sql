@@ -28,6 +28,8 @@ Default mode produces output even when the syntax cannot be parsed: a token-layo
 reports its reason on stderr. If tokenization cannot retain the text, input is returned
 unchanged with a warning. Missing/unreadable files, missing or mismatched dependencies,
 compilation and output errors remain failures. `-Strict` opts into the original refusals.
+A `-Path` file is read as UTF-8, or as UTF-16 when it has a byte order mark. A file in
+another encoding, such as Windows-1252, is refused with exit 2 before any SQL is emitted.
 Check mode emits no replacement SQL. Save output to a **different** path if wanted; shell
 redirection to the input path can truncate it before this script runs.
 

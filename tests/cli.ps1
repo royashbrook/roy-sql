@@ -6,6 +6,7 @@ $null = [IO.Directory]::CreateDirectory($root)
 $inputFile = Join-Path $root 'input.sql'
 $outputFile = Join-Path $root 'output.sql'
 $badFile = Join-Path $root 'bad.sql'
+$legacyFile = Join-Path $root 'legacy.sql'
 $utf8 = [Text.UTF8Encoding]::new($false)
 $sample = "SELECT N'café 日本語' AS Label FROM dbo.Items WHERE Kind != 'X' AND Id BETWEEN 1 AND 4"
 [IO.File]::WriteAllText($inputFile, $sample, $utf8)
@@ -60,8 +61,15 @@ try {
         if ($failed.code -ne 2 -or $failed.stdout -or !$failed.stderr) { throw 'dependency refusal failed' }
     }
     if ([IO.File]::ReadAllText($inputFile) -cne $sample) { throw 'input changed' }
-    '15 CLI checks passed'
+    # 0xE9 is e-acute in Windows-1252 and not valid UTF-8: refuse it, never emit a damaged literal.
+    [IO.File]::WriteAllBytes($legacyFile, [byte[]](@([Text.Encoding]::ASCII.GetBytes("select 'caf")) + 0xE9 + @([Text.Encoding]::ASCII.GetBytes("' as Label"))))
+    $legacy = Run @('-AssemblyPath', $AssemblyPath, '-Path', $legacyFile)
+    if ($legacy.code -ne 2 -or $legacy.stdout -or $legacy.stderr -notmatch 'UTF-8') { throw "non-UTF-8 input was not refused: $($legacy.code) $($legacy.stdout) $($legacy.stderr)" }
+    [IO.File]::WriteAllText($legacyFile, $sample, [Text.UnicodeEncoding]::new($false, $true))
+    $marked = Run @('-AssemblyPath', $AssemblyPath, '-Path', $legacyFile)
+    if ($marked.code -ne 0 -or $marked.stdout -cne $file.stdout) { throw 'UTF-16 input with a byte order mark failed' }
+    '17 CLI checks passed'
 } finally {
-    Remove-Item -LiteralPath $inputFile, $outputFile, $badFile -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $inputFile, $outputFile, $badFile, $legacyFile -ErrorAction SilentlyContinue
     [IO.Directory]::Delete($root)
 }
