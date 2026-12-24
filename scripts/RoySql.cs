@@ -528,8 +528,10 @@ public static class RoySql
                 prior = i;
                 continue;
             }
+            // A comment written after code stays on that line; the planned break waits for what follows.
+            bool trailing = Comment(token) && !lineStart && planned.StartsWith(newline);
             if (lineStart) gap = " ";
-            if (planned.Length > 0) { gap = planned; planned = ""; }
+            if (planned.Length > 0 && !trailing) { gap = planned; planned = ""; }
 
             if (wholeLine)
             {
@@ -594,7 +596,7 @@ public static class RoySql
                 }
                 else if (word == ";") { scope.Clause = ""; planned = newline + newline; }
             }
-            if (prior >= 0 && tokens[prior].TokenType == TSqlTokenType.SingleLineComment) gap = line(indent);
+            if (prior >= 0 && tokens[prior].TokenType == TSqlTokenType.SingleLineComment && !gap.StartsWith(newline)) gap = line(indent);
             if (afterWholeLine && !wholeLine && !gap.StartsWith(newline)) gap = line(scope.Indent + (scope.Clause.Length > 0 ? 4 : 0));
             if (prior < 0) gap = "";
             if (firstProjection)

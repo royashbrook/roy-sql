@@ -154,5 +154,10 @@ Test-Lines 'SQLCMD commands keep their lines' ":setvar Name widget`n:r Other.sql
 Test-Lines 'a # comment does not swallow the next line' "# Note FROM here`nupdate t set a = 1`n#second`nupdate t set a = 2" 0 @() (Lines '# Note FROM here', 'update t set a = 1', '#second', 'update t set a = 2')
 Test-Lines 'DELIMITER keeps its line' "DELIMITER //`nupdate t set a = 1//" 0 @() (Lines 'DELIMITER //', 'update t set a = 1//')
 Test-Lines 'a temp table at a line start is still laid out' "select a from`n#temp x`nwhere a = 1 limit 1" 0 @('#temp x') (Lines 'select', '    a', 'from', '    #temp x', 'where', '    a = 1', 'limit', '    1')
+# A comment written after code on a line belongs to that line.
+Test-Lines 'trailing line comments stay with their statement' "update t set a = 1; -- Why one`nupdate t set a = 2; -- Why two" 0 @() (Lines 'update t set a = 1; -- Why one', '', 'update t set a = 2; -- Why two')
+Test-Lines 'trailing block comment stays with its statement' "update t set a = 1; /* Why one */`nupdate t set a = 2;" 0 @() (Lines 'update t set a = 1; /* Why one */', '', 'update t set a = 2;')
+Test-Lines 'a comment on its own line stays above the next statement' "update t set a = 1;`n-- About two`nupdate t set a = 2;" 0 @() (Lines 'update t set a = 1;', '', '-- About two', 'update t set a = 2;')
+Test-Lines 'a clause after a trailing comment keeps its indent' "select a -- First`nfrom t -- Second`nwhere a = 1 -- Third`nlimit 1" 0 @() (Lines 'select', '    a -- First', 'from', '    t -- Second', 'where', '    a = 1 -- Third', 'limit', '    1')
 if ($failures.Count) { throw "$($failures.Count) line checks failed:`n" + ($failures -join "`n---`n") }
 "$passed feedback checks passed"
